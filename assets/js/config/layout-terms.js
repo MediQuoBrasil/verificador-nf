@@ -1,0 +1,127 @@
+/**
+ * @file Vocabulário dos layouts de NFS-e (municipais e Padrão Nacional/DANFSe).
+ *
+ * Todos os termos estão no formato "limpo" produzido por `toCleanText`:
+ * maiúsculas, sem acentos, pontuação convertida em espaço.
+ * Ex.: "CNPJ / CPF / NIF" → "CNPJ CPF NIF"; "E-mail" → "E MAIL".
+ *
+ * Para suportar um layout novo, basta acrescentar termos aqui — a lógica
+ * de validação não precisa mudar.
+ */
+
+/**
+ * Cabeçalhos que abrem a seção do tomador.
+ * Testados linha a linha; a primeira linha que casar inicia a seção.
+ * @type {ReadonlyArray<RegExp>}
+ */
+export const SECTION_START_PATTERNS = Object.freeze([
+  /^(?:DADOS\s+DO\s+|IDENTIFICACAO\s+DO\s+)?TOMADOR\b/,
+  /\bTOMADOR\s+(?:ADQUIRENTE|DE\s+SERVICOS?|DO\s+SERVICOS?|DOS\s+SERVICOS)\b/,
+  /\bDADOS\s+DO\s+TOMADOR\b/,
+  /\bADQUIRENTE\s+DO\s+SERVICO\b/,
+  /^\s*DESTINATARIO\b/,
+]);
+
+/**
+ * Menções a "tomador" que NÃO são cabeçalho de seção (ex.: campos de
+ * retenção de ISS). Linhas que casarem aqui são ignoradas como início.
+ * @type {RegExp}
+ */
+export const SECTION_START_EXCLUSIONS = /\b(?:RETID[OA]S?|RETENCAO|RESPONSAVEL|PELO\s+TOMADOR|AO\s+TOMADOR)\b/;
+
+/**
+ * Cabeçalhos que encerram a seção do tomador (início da próxima seção).
+ * @type {ReadonlyArray<RegExp>}
+ */
+export const SECTION_END_PATTERNS = Object.freeze([
+  /^\s*INTERMEDIARIO\b/,
+  /\bINTERMEDIARIO\s+(?:DO|DE)\s+SERVICOS?\b/,
+  /^\s*DISCRIMINACAO\b/,
+  /^\s*DESCRICAO\s+D[OEA]S?\s+SERVICOS?\b/,
+  /^\s*SERVICOS?\s+PRESTADOS?\b/,
+  /^\s*DADOS\s+DO\s+SERVICO\b/,
+  /^\s*DETALHAMENTO\b/,
+  /^\s*CODIGO\s+DE\s+TRIBUTACAO\b/,
+  /^\s*TRIBUTACAO\b/,
+  /^\s*ATIVIDADE\b/,
+  /^\s*VALOR(?:ES)?\s+(?:DO|DOS|TOTAL)\b/,
+  /^\s*INFORMACOES\s+(?:COMPLEMENTARES|ADICIONAIS)\b/,
+  /^\s*OUTRAS\s+INFORMACOES\b/,
+  /^\s*CONSTRUCAO\s+CIVIL\b/,
+]);
+
+/**
+ * Teto de linhas da seção quando nenhum cabeçalho de fim é encontrado
+ * (evita "vazar" para o restante do documento).
+ * @type {number}
+ */
+export const SECTION_MAX_LINES = 22;
+
+/**
+ * Rótulos de campo por chave lógica. Ordenados do mais específico para o
+ * mais genérico; a extração de valor tenta os mais longos primeiro.
+ * @type {Readonly<Record<string, ReadonlyArray<string>>>}
+ */
+export const FIELD_LABELS = Object.freeze({
+  razaoSocial: Object.freeze([
+    'NOME RAZAO SOCIAL', 'NOME NOME EMPRESARIAL', 'RAZAO SOCIAL NOME',
+    'RAZAO SOCIAL', 'NOME EMPRESARIAL', 'NOME DO TOMADOR', 'NOME',
+  ]),
+  documento: Object.freeze([
+    'CNPJ CPF NIF', 'CPF CNPJ NIF', 'CPF CNPJ', 'CNPJ CPF', 'CNPJ', 'CPF', 'NIF',
+  ]),
+  municipio: Object.freeze([
+    'MUNICIPIO SIGLA UF', 'MUNICIPIO UF', 'MUNICIPIO', 'CIDADE UF', 'CIDADE',
+  ]),
+  endereco: Object.freeze([
+    'ENDERECO E CEP', 'ENDERECO', 'LOGRADOURO',
+  ]),
+  numero: Object.freeze(['NUMERO', 'NRO', 'NUM']),
+  bairro: Object.freeze(['BAIRRO DISTRITO', 'BAIRRO']),
+  complemento: Object.freeze(['COMPLEMENTO', 'COMPL']),
+  uf: Object.freeze(['SIGLA UF', 'UF', 'ESTADO']),
+  cep: Object.freeze(['CEP', 'CODIGO POSTAL']),
+});
+
+/**
+ * Rótulos usados apenas como delimitadores ao extrair valores
+ * (campos que não validamos, mas que podem aparecer na mesma linha).
+ * @type {ReadonlyArray<string>}
+ */
+export const AUXILIARY_LABELS = Object.freeze([
+  'TELEFONE', 'FONE', 'E MAIL', 'EMAIL', 'INSCRICAO MUNICIPAL', 'INSCRICAO ESTADUAL',
+  'PAIS', 'CODIGO DO MUNICIPIO', 'NOME FANTASIA',
+]);
+
+/**
+ * Prefixos que podem anteceder o número logo após o logradouro.
+ * @type {ReadonlySet<string>}
+ */
+export const NUMBER_PREFIXES = Object.freeze(new Set(['N', 'NO', 'NUM', 'NRO', 'NUMERO']));
+
+/**
+ * Siglas válidas de UF.
+ * @type {ReadonlySet<string>}
+ */
+export const BRAZILIAN_UFS = Object.freeze(new Set([
+  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA',
+  'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO',
+]));
+
+/**
+ * Abreviações expandidas antes da comparação de endereço.
+ * @type {ReadonlyArray<[RegExp, string]>}
+ */
+export const ADDRESS_ABBREVIATIONS = Object.freeze([
+  [/\bSTA\b/g, 'SANTA'],
+  [/\bS\s+RITA\b/g, 'SANTA RITA'],
+  [/\bDUR\b/g, 'DURAO'],
+]);
+
+/**
+ * Indicadores de nota emitida sem tomador. Só são considerados quando a seção
+ * também não contém nenhum CPF/CNPJ (ver validator.js), para não confundir
+ * com campos isolados do tipo "Inscrição Municipal: não identificado".
+ * @type {RegExp}
+ */
+export const TOMADOR_NOT_IDENTIFIED = /\bNAO\s+IDENTIFICADO\b|\bCONSUMIDOR\s+FINAL\b/;
