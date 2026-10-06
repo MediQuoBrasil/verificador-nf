@@ -1,9 +1,10 @@
 /**
  * @file Regra de negócio: avalia o texto de uma nota e produz o veredito.
- * Função pura — sem DOM, sem rede.
+ * Função pura — sem DOM, sem rede (a data de referência entra por parâmetro).
  */
 
 import { TOMADOR_NOT_IDENTIFIED } from '../config/layout-terms.js';
+import { checkCompetencia } from './competencia-check.js';
 import { collectDocuments, FIELD_CHECKS } from './field-checks.js';
 import { extractTomadorSection } from './tomador-section.js';
 
@@ -31,18 +32,24 @@ const joinLabels = (labels) => (labels.length <= 1
   : `${labels.slice(0, -1).join(', ')} e ${labels[labels.length - 1]}`);
 
 /**
- * Valida o tomador de uma nota.
+ * Valida o tomador e a competência de uma nota.
  * @param {DocumentText} documentText
+ * @param {Date} [referenceDate=new Date()]  "Hoje" — usado no fallback da competência.
  * @returns {ValidationResult}
  */
-const validateDocument = (documentText) => {
+const validateDocument = (documentText, referenceDate = new Date()) => {
+  const isOcr = documentText.method !== 'texto';
+  const competenciaCheck = checkCompetencia({ lines: documentText.lines, isOcr, referenceDate });
+  const competenciaHasError = competenciaCheck.status === 'erro';
   const { section } = extractTomadorSection(documentText.lines);
 
   if (!section) {
     return {
-      verdict: 'revisar',
-      summary: 'Seção do tomador não localizada — confira manualmente',
-      checks: [],
+      verdict: competenciaHasError ? 'erro' : 'revisar',
+      summary: competenciaHasError
+        ? 'Erro encontrado em Competência · seção do tomador não localizada — confira manualmente'
+        : 'Seção do tomador não localizada — confira manualmente',
+      checks: [competenciaCheck],
       sectionFound: false,
     };
   }
@@ -52,14 +59,14 @@ const validateDocument = (documentText) => {
   if (!hasAnyDocument && TOMADOR_NOT_IDENTIFIED.test(section.compact)) {
     return {
       verdict: 'erro',
-      summary: 'Erro: nota emitida sem tomador identificado',
-      checks: [],
+      summary: `Erro: nota emitida sem tomador identificado${competenciaHasError ? ' e com competência incorreta' : ''}`,
+      checks: [competenciaCheck],
       sectionFound: true,
     };
   }
 
-  const ctx = { section, isOcr: documentText.method !== 'texto' };
-  const checks = FIELD_CHECKS.map((check) => check(ctx));
+  const ctx = { section, isOcr };
+  const checks = [...FIELD_CHECKS.map((check) => check(ctx)), competenciaCheck];
   const errors = checks.filter((check) => check.status === 'erro').map((check) => check.label);
   const warnings = checks.filter((check) => check.status === 'alerta').map((check) => check.label);
 

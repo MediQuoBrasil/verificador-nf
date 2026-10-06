@@ -125,3 +125,34 @@ export const ADDRESS_ABBREVIATIONS = Object.freeze([
  * @type {RegExp}
  */
 export const TOMADOR_NOT_IDENTIFIED = /\bNAO\s+IDENTIFICADO\b|\bCONSUMIDOR\s+FINAL\b/;
+
+/**
+ * @typedef {Object} DateLabelTerms
+ * @property {RegExp} keywords                         Palavras-chave de rótulo de data
+ *                                                     (flag `g`: usar só com `matchAll`).
+ * @property {Readonly<Record<string, number>>} competencia  Palavras-chave de competência e
+ *                                                     seu peso (maior = mais específica).
+ *                                                     As demais palavras-chave indicam emissão.
+ * @property {RegExp} otherDocument   Emissão de outro documento (DPS/RPS), não da NFS-e.
+ *                                    Testado no texto logo APÓS a palavra-chave.
+ * @property {RegExp} notADate        "Local/Município de emissão" — não é data.
+ *                                    Testado no texto logo ANTES da palavra-chave.
+ * @property {RegExp} nfseHint        "... emissão da NFS-e/nota": rótulo mais específico (peso 2).
+ *                                    Testado no texto logo APÓS a palavra-chave.
+ */
+
+/**
+ * Vocabulário dos rótulos de data (competência × emissão da NFS-e).
+ * Cobre, entre outros: "Competência da NFS-e", "Competência", "Data de
+ * competência", "Data do fato gerador", "Data e Hora da emissão da NFS-e",
+ * "Emissão da NFS-e", "Data de emissão", "Emitida em".
+ * Cada ocorrência de palavra-chave conta como um rótulo de data.
+ * @type {Readonly<DateLabelTerms>}
+ */
+export const DATE_LABEL_TERMS = Object.freeze({
+  keywords: /\b(?:COMPETENCIA|FATO GERADOR|EMISSAO|EMITIDA EM)\b/g,
+  competencia: Object.freeze({ COMPETENCIA: 2, 'FATO GERADOR': 1 }),
+  otherDocument: /^\s*(?:(?:DA|DO|DE)\s+)?(?:DPS|RPS)\b/,
+  notADate: /\b(?:LOCAL|MUNICIPIO|CIDADE)\s+(?:(?:DA|DE)\s+)?$/,
+  nfseHint: /^\s*(?:(?:DA|DO|DE)\s+)?(?:NFS|NOTA)\b/,
+});

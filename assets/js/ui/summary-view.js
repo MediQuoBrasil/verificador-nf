@@ -95,7 +95,7 @@ const createSummaryView = (elements, onFilter) => {
 
       alertBanner.hidden = counts.erro === 0;
       alertText.textContent = counts.erro === 0 ? ''
-        : `${notas(counts.erro)} com dados do tomador incorretos. Corrija e reemita antes de enviar.`;
+        : `${notas(counts.erro)} com erro no tomador ou na competência. Corrija e reemita antes de enviar.`;
     },
   };
 };
