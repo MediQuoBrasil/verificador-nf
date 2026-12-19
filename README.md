@@ -73,8 +73,9 @@ Referência: planilha `Cálculo_Impostos.xlsx`. Os valores esperados são calcul
 
 - **Tributos separados:** cada um tem de bater com a sua alíquota, e os quatro precisam estar presentes (um faltando = erro).
 - **Retenção em soma:** basta o total ("Retenções Federais") bater 6,15%. Havendo separados **e** total, ambos são conferidos.
-- **DANFSe Nacional:** não discrimina PIS/COFINS/CSLL — usa "Contribuições Sociais - Retidas", conferida como 4,65% (0,65 + 3 + 1), mais o IRRF.
-- **Sem nenhuma retenção:** erro — exceto se o prestador for **optante do Simples Nacional**, caso em que a regra não se aplica (IN RFB 1.234/2012 e IN SRF 765/2007). Ex.: `ISS_corrigido.pdf`.
+- **DANFSe Nacional — aprovação automática:** "Descrição Contrib. Sociais - Retidas: **0 - PIS/COFINS/CSLL Não Retidos**" aprova a nota na análise de impostos, qualquer que seja o prestador. Ex.: `ISS_corrigido.pdf`.
+- **DANFSe Nacional com retenção:** o retido aparece somado em "Contribuições Sociais - Retidas" (conferido como 4,65% = 0,65 + 3 + 1), mais o IRRF. Os campos "PIS/COFINS - Débito Apuração Própria" são o valor recolhido pelo próprio prestador (não retido) e não entram na conta.
+- **Sem nenhuma retenção:** erro — exceto se o prestador for **optante do Simples Nacional**, caso em que a regra não se aplica (IN RFB 1.234/2012 e IN SRF 765/2007).
 - **Tolerância:** 1 centavo por tributo (arredondamento × truncamento do emissor); 2 centavos em somas. O total também é aceito quando é exatamente a soma dos tributos destacados e todos estão corretos.
 - **Valor do serviço não localizado** ou **nenhum campo de retenção localizado:** "Revisar".
 

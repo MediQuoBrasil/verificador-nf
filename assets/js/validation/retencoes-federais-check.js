@@ -12,17 +12,22 @@
  *  - Somados: o total ("Retenções Federais") tem de bater 6,15%.
  *  - Havendo os dois, ambos são conferidos.
  *
- * Prestador optante do Simples Nacional sem retenção → "não se aplica" (ok).
+ * Aprovação automática:
+ *  - DANFSe com "Descrição Contrib. Sociais - Retidas: 0 - PIS/COFINS/CSLL
+ *    Não Retidos" (regra da MediQuo, vale para qualquer prestador);
+ *  - prestador optante do Simples Nacional sem retenção ("não se aplica").
  * Em leitura por OCR, divergências viram "alerta" (o OCR pode trocar dígitos).
  */
 
 import { VALUE_LABELS } from '../config/layout-terms.js';
 import {
-  COFINS, CONTRIBUICOES_SOCIAIS, CSLL, IRRF, PIS, TOLERANCE_CENTS, TOTAL_RETENCOES,
+  COFINS, CONTRIB_SOCIAIS_NAO_RETIDAS_CODE, CONTRIBUICOES_SOCIAIS, CSLL, IRRF, PIS, TOLERANCE_CENTS,
+  TOTAL_RETENCOES,
 } from '../config/tributos.js';
 import {
   applyRate, centsOf, formatBasisPoints, formatEffectiveRate, formatMoney, parseMoney,
 } from '../core/money-utils.js';
+import { toUpperAscii } from '../core/text-utils.js';
 import { findLabeledValue } from './labeled-values.js';
 import { detectSimplesNacional } from './simples-nacional.js';
 
@@ -68,6 +73,14 @@ const parsePositiveMoney = (text) => {
   const cell = parseMoney(text);
   return cell?.kind === 'valor' && cell.cents > 0 ? cell.cents : null;
 };
+
+/**
+ * Código numérico do campo "Descrição Contrib. Sociais - Retidas"
+ * (ex.: "0 - PIS/COFINS/CSLL Não Retidos" → "0").
+ * @param {string} text
+ * @returns {string|null} `null` = não é um valor deste campo.
+ */
+const parseContribDescriptionCode = (text) => /^\s*(\d+)\s*-/.exec(toUpperAscii(text))?.[1] ?? null;
 
 /**
  * Lê um tributo da nota.
@@ -117,6 +130,17 @@ const compareWithRate = ({ rate, cell }, baseCents, toleranceCents, isOcr) => {
  *                         resultado "Retenções federais" quando não há o que conferir).
  */
 export const checkRetencoesFederais = ({ rows, isOcr }) => {
+  const description = findLabeledValue(rows, VALUE_LABELS.descricaoContribSociais, parseContribDescriptionCode);
+  if (description?.value === CONTRIB_SOCIAIS_NAO_RETIDAS_CODE) {
+    return [makeResult(
+      TOTAL_RETENCOES,
+      'ok',
+      'Aprovada (PIS/COFINS/CSLL não retidos)',
+      description.text,
+      'Nota declara "0 - PIS/COFINS/CSLL Não Retidos": aprovada na análise de impostos.',
+    )];
+  }
+
   const pis = readTax(rows, PIS, VALUE_LABELS.pis);
   const cofins = readTax(rows, COFINS, VALUE_LABELS.cofins);
   const csll = readTax(rows, CSLL, VALUE_LABELS.csll);

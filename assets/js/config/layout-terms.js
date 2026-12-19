@@ -214,6 +214,10 @@ export const VALUE_LABELS = Object.freeze({
     labels: Object.freeze(['SIMPLES NACIONAL']),
     exclude: /REGIME DE APURACAO/,
   }),
+  descricaoContribSociais: Object.freeze({
+    labels: Object.freeze(['DESCRICAO CONTRIB SOCIAIS RETIDAS', 'DESCRICAO CONTRIBUICOES SOCIAIS RETIDAS']),
+    exclude: null,
+  }),
 });
 
 /**

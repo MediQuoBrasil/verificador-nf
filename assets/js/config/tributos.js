@@ -43,6 +43,13 @@ export const TOTAL_RETENCOES = Object.freeze({
 });
 
 /**
+ * Código do campo "Descrição Contrib. Sociais - Retidas" (DANFSe Nacional)
+ * que aprova a nota na análise de impostos: "0 - PIS/COFINS/CSLL Não Retidos".
+ * @type {string}
+ */
+export const CONTRIB_SOCIAIS_NAO_RETIDAS_CODE = '0';
+
+/**
  * Diferença tolerada, em centavos, entre o valor da nota e o esperado.
  * Cobre arredondamento × truncamento do emissor (ex.: 1.234,56 × 0,65% =
  * 8,02464 → 8,02). Somas toleram 1 centavo por parcela arredondada.
