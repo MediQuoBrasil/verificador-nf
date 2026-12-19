@@ -1,6 +1,6 @@
 # Verificador de NF · MediQuo
 
-Webapp 100% front-end que confere se as notas fiscais de serviço (NFS-e) foram emitidas para o **tomador correto** — MEDIQUO SAUDE CONECTADA LTDA, CNPJ 38.545.772/0001-81, Rua Santa Rita Durão, 20, Sala 801, Funcionários, Belo Horizonte/MG, CEP 30140-110 — e se a **competência** está no mesmo mês da emissão da NFS-e.
+Webapp 100% front-end que confere se as notas fiscais de serviço (NFS-e) foram emitidas para o **tomador correto** — MEDIQUO SAUDE CONECTADA LTDA, CNPJ 38.545.772/0001-81, Rua Santa Rita Durão, 20, Sala 801, Funcionários, Belo Horizonte/MG, CEP 30140-110 —, se a **competência** está no mesmo mês da emissão da NFS-e, se as **retenções federais** (PIS, COFINS, CSLL e IRRF = 6,15%) estão corretas e se o **ISS está retido** quando o prestador é de Belo Horizonte/MG.
 
 O profissional arrasta vários PDFs de uma vez e recebe, para cada arquivo, o status **Sem erro**, **Erro encontrado em …**, **Revisar** ou **Falha**, com o detalhe campo a campo (esperado × encontrado). Os PDFs **nunca saem do navegador**.
 
@@ -25,8 +25,10 @@ Diagnóstico: acrescente `?debug=1` à URL para logs detalhados no console (dado
 PDF ──► file-guard (extensão, tamanho, assinatura %PDF-)
     ──► pdf.js: texto digital por página, reconstruído em linhas (x/y)
          └─ página sem texto (escaneada)? ──► render em canvas ──► Tesseract.js (por)
+         └─ cada linha guarda também a posição x das colunas (rótulo × valor em grade)
     ──► recorte da seção do TOMADOR (cabeçalho de início/fim)
-    ──► verificações por campo + competência × emissão ──► veredito
+    ──► verificações por campo + competência × emissão
+         + retenções federais + ISS retido (prestador BH) ──► veredito
 ```
 
 | Campo | Obrigatório | Como é verificado |
@@ -41,6 +43,9 @@ PDF ──► file-guard (extensão, tamanho, assinatura %PDF-)
 | UF | se existir | Token "MG"; acusa outra UF junto ao rótulo ou município |
 | CEP | se existir | 30140-110, 30.140-110 ou 30140110 |
 | Competência | sim | Mesmo mês/ano da data de emissão da NFS-e (o dia pode diferir) — ver abaixo |
+| PIS · COFINS · CSLL · IRRF | se destacados | 0,65% · 3% · 1% · 1,5% do valor do serviço — ver abaixo |
+| Retenções federais (total) | sim* | 6,15% do valor do serviço (*não se aplica a optante do Simples Nacional) |
+| ISS retido | se prestador de BH | Prestador com endereço em Belo Horizonte/MG → ISS retido pelo tomador |
 
 **Status por campo:** `ok`, `erro` (divergente), `alerta` (grafia diferente ou leitura OCR inconclusiva → "Revisar") e `ausente` (campo opcional não informado — neutro).
 
@@ -58,6 +63,42 @@ Metodologia (`validation/date-fields.js`): reconhece todas as datas do documento
 - **Competência não localizada:** "Revisar".
 - **Leitura por OCR com mês divergente:** "Revisar" (o OCR pode trocar dígitos), não "Erro".
 
+### Retenções federais (frente 3)
+
+Referência: planilha `Cálculo_Impostos.xlsx`. Os valores esperados são calculados em centavos sobre o **valor do serviço** e arredondados ao centavo.
+
+| NF de R$ 1.000,00 | PIS 0,65% | COFINS 3% | CSLL 1% | IRRF 1,5% | Total 6,15% | Líquido |
+|---|---|---|---|---|---|---|
+| Esperado | R$ 6,50 | R$ 30,00 | R$ 10,00 | R$ 15,00 | R$ 61,50 | R$ 938,50 |
+
+- **Tributos separados:** cada um tem de bater com a sua alíquota, e os quatro precisam estar presentes (um faltando = erro).
+- **Retenção em soma:** basta o total ("Retenções Federais") bater 6,15%. Havendo separados **e** total, ambos são conferidos.
+- **DANFSe Nacional:** não discrimina PIS/COFINS/CSLL — usa "Contribuições Sociais - Retidas", conferida como 4,65% (0,65 + 3 + 1), mais o IRRF.
+- **Sem nenhuma retenção:** erro — exceto se o prestador for **optante do Simples Nacional**, caso em que a regra não se aplica (IN RFB 1.234/2012 e IN SRF 765/2007). Ex.: `ISS_corrigido.pdf`.
+- **Tolerância:** 1 centavo por tributo (arredondamento × truncamento do emissor); 2 centavos em somas. O total também é aceito quando é exatamente a soma dos tributos destacados e todos estão corretos.
+- **Valor do serviço não localizado** ou **nenhum campo de retenção localizado:** "Revisar".
+
+| Exemplo | Resultado |
+|---|---|
+| `Imposto_Errado.pdf` — base R$ 660,00, COFINS R$ 6,60 (1%), total R$ 27,39 | **Erro** em COFINS (esperado R$ 19,80) e Retenções federais (esperado R$ 40,59) |
+| `Imposto_Corrigido.pdf` — COFINS R$ 19,80, total R$ 40,59 | Impostos sem erro |
+
+### ISS retido (frente 4)
+
+Somente quando o **prestador** tem endereço em **Belo Horizonte/MG** (nome do município ou código IBGE 3106200 na seção do prestador) a retenção do ISS é obrigatória. Para qualquer outro município, o resultado é apenas informativo.
+
+- A seção do prestador vai do cabeçalho do prestador até o início da seção do tomador — o endereço da MediQuo (também em BH) nunca é confundido com o do prestador.
+- Formatos de retenção reconhecidos: "Retenção do ISSQN: Não Retido / Retido pelo Tomador" (DANFSe), "ISSQN a Reter ( ) Sim (X) Não", "ISS Retido (R$)" com valor, e a frase "o ISSQN … foi retido pelo Tomador".
+
+| Exemplo | Resultado |
+|---|---|
+| `ISS_errado.pdf` — prestador em BH, "Não Retido" | **Erro** em ISS retido |
+| `ISS_corrigido.pdf` — prestador em BH, "Retido pelo Tomador" | Sem erro |
+
+### Rótulo × valor em layouts em grade
+
+Os valores de impostos ficam em tabelas (rótulo numa linha, valor na de baixo). Cada linha reconstruída guarda a posição horizontal das colunas, e o valor é a célula logo abaixo **na mesma faixa horizontal do rótulo** (`validation/labeled-values.js`). Isso funciona mesmo quando uma célula está vazia (Santos: 10 rótulos × 9 valores) ou quando o título da seção ocupa a primeira coluna (DANFSe). No OCR as posições são aproximadas, então vale a ordem da coluna.
+
 Layouts testados: DANFSe do Padrão Nacional (rótulos em grade, valor na linha de baixo) e NFS-e da Prefeitura de BH (rótulo e valor na mesma linha). A pasta `exemplos/` traz PDFs sintéticos (dados fictícios) cobrindo acertos, erros e notas escaneadas.
 
 ---
@@ -69,6 +110,8 @@ Layouts testados: DANFSe do Padrão Nacional (rótulos em grade, valor na linha 
 | Alterar os dados oficiais do tomador | `assets/js/config/tomador.js` |
 | Suportar um novo layout/rótulo de prefeitura | `assets/js/config/layout-terms.js` |
 | Reconhecer um novo rótulo de competência/emissão | `DATE_LABEL_TERMS` em `assets/js/config/layout-terms.js` |
+| Alterar alíquotas, tolerância ou o município do ISS retido | `assets/js/config/tributos.js` |
+| Reconhecer um novo rótulo de imposto, valor do serviço, ISS ou Simples | `VALUE_LABELS` em `assets/js/config/layout-terms.js` |
 | Ajustar limites (nº de arquivos, tamanho, páginas de OCR, tolerância) | `assets/js/config/app.js` |
 
 ### Atualizar a versão do pdf.js ou do Tesseract.js
@@ -95,7 +138,8 @@ assets/js/
   app/processor.js             Fila sequencial de análise
   config/                      Dados do tomador, vocabulário dos layouts, limites
   core/                        Leitura de PDF, OCR, normalização, datas, logs, retry, erros
-  validation/                  Seção do tomador, regras por campo, competência, veredito
+  validation/                  Seções do tomador/prestador, regras por campo, competência,
+                               retenções federais, ISS retido, veredito
   ui/                          Tema, toast, upload, resumo, cartões, dados de referência
   export/csv-export.js         Relatório CSV (Excel pt-BR)
 tools/import-map-hash.mjs      Gera o hash CSP do import map
@@ -119,7 +163,9 @@ exemplos/                      PDFs de teste (não vão para o deploy)
 ## Limitações conhecidas
 
 - Lê até 5 páginas por PDF e aplica OCR em no máximo 2 (configurável).
-- Um PDF com várias notas é avaliado pela primeira seção de tomador encontrada (e pela primeira competência/emissão).
+- Um PDF com várias notas é avaliado pela primeira seção de tomador encontrada (e pela primeira competência/emissão e primeiros valores de impostos).
+- Em notas escaneadas, tabelas de impostos podem ser fragmentadas pelo OCR: divergências e campos não lidos viram "Revisar". Município do prestador não lido pelo OCR também vira "Revisar" na regra do ISS.
+- Os PDFs sintéticos de `exemplos/` não têm campos de impostos nem de ISS: neles essas duas regras aparecem como "Revisar". Use as notas reais anexadas ao projeto como referência das frentes 3 e 4.
 - OCR depende da qualidade do escaneamento; leituras duvidosas viram "Revisar", não "Sem erro".
 - O fallback "mês atual" usa o relógio do computador do profissional: uma nota de setembro conferida em outubro **sem data de emissão legível** aparece como erro.
 - Primeira nota escaneada da sessão baixa o modelo de OCR (~1,4 MB, depois fica em cache no navegador).

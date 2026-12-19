@@ -82,7 +82,7 @@ const init = () => {
       exportButton.disabled = counts.total === 0;
       clearButton.disabled = false;
       if (counts.erro > 0) {
-        showToast(`Atenção: ${counts.erro} nota(s) com tomador incorreto.`, 'error', 7000);
+        showToast(`Atenção: ${counts.erro} nota(s) com erro.`, 'error', 7000);
       } else if (counts.revisar > 0 || counts.falha > 0) {
         showToast('Análise concluída. Há notas para revisar.', 'info');
       } else if (counts.total > 0) {

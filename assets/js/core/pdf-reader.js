@@ -10,7 +10,7 @@ import { CDN, RETRY_POLICY } from '../config/app.js';
 import { AppError, ERROR_CODES } from './errors.js';
 import { createLogger } from './logger.js';
 import { withRetry } from './retry.js';
-import { groupItemsIntoLines } from './text-layout.js';
+import { groupItemsIntoRows } from './text-layout.js';
 
 const log = createLogger('pdf-reader');
 
@@ -74,14 +74,16 @@ export const openPdf = async (bytes) => {
   }
 };
 
+/** @typedef {import('./text-layout.js').TextRow} TextRow */
+
 /**
- * Extrai as linhas de texto digital de uma página.
+ * Extrai as linhas de texto digital de uma página, com a posição das colunas.
  * @param {PdfPageProxy} page
- * @returns {Promise<string[]>}
+ * @returns {Promise<TextRow[]>}
  */
-export const extractPageLines = async (page) => {
+export const extractPageRows = async (page) => {
   const content = await page.getTextContent({ includeMarkedContent: false });
-  return groupItemsIntoLines(content.items);
+  return groupItemsIntoRows(content.items);
 };
 
 /**

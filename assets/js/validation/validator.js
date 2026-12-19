@@ -1,11 +1,14 @@
 /**
  * @file Regra de negócio: avalia o texto de uma nota e produz o veredito.
+ * Frentes: tomador, competência, retenções federais e ISS retido (prestador BH).
  * Função pura — sem DOM, sem rede (a data de referência entra por parâmetro).
  */
 
 import { TOMADOR_NOT_IDENTIFIED } from '../config/layout-terms.js';
 import { checkCompetencia } from './competencia-check.js';
 import { collectDocuments, FIELD_CHECKS } from './field-checks.js';
+import { checkIssRetido } from './iss-retido-check.js';
+import { checkRetencoesFederais } from './retencoes-federais-check.js';
 import { extractTomadorSection } from './tomador-section.js';
 
 /** @typedef {import('./field-checks.js').FieldCheck} FieldCheck */
@@ -32,24 +35,37 @@ const joinLabels = (labels) => (labels.length <= 1
   : `${labels.slice(0, -1).join(', ')} e ${labels[labels.length - 1]}`);
 
 /**
- * Valida o tomador e a competência de uma nota.
+ * Rótulos das verificações com erro.
+ * @param {ReadonlyArray<FieldCheck>} checks
+ * @returns {string[]}
+ */
+const errorLabels = (checks) => checks.filter((check) => check.status === 'erro').map((check) => check.label);
+
+/**
+ * Valida tomador, competência, retenções federais e ISS de uma nota.
  * @param {DocumentText} documentText
  * @param {Date} [referenceDate=new Date()]  "Hoje" — usado no fallback da competência.
  * @returns {ValidationResult}
  */
 const validateDocument = (documentText, referenceDate = new Date()) => {
   const isOcr = documentText.method !== 'texto';
-  const competenciaCheck = checkCompetencia({ lines: documentText.lines, isOcr, referenceDate });
-  const competenciaHasError = competenciaCheck.status === 'erro';
-  const { section } = extractTomadorSection(documentText.lines);
+  const { lines, rows } = documentText;
+  // Verificações independentes da seção do tomador.
+  const documentChecks = [
+    checkCompetencia({ lines, isOcr, referenceDate }),
+    ...checkRetencoesFederais({ rows, isOcr }),
+    checkIssRetido({ lines, rows, isOcr }),
+  ];
+  const documentErrors = errorLabels(documentChecks);
+  const { section } = extractTomadorSection(lines);
 
   if (!section) {
     return {
-      verdict: competenciaHasError ? 'erro' : 'revisar',
-      summary: competenciaHasError
-        ? 'Erro encontrado em Competência · seção do tomador não localizada — confira manualmente'
+      verdict: documentErrors.length > 0 ? 'erro' : 'revisar',
+      summary: documentErrors.length > 0
+        ? `Erro encontrado em ${joinLabels(documentErrors)} · seção do tomador não localizada — confira manualmente`
         : 'Seção do tomador não localizada — confira manualmente',
-      checks: [competenciaCheck],
+      checks: documentChecks,
       sectionFound: false,
     };
   }
@@ -59,15 +75,17 @@ const validateDocument = (documentText, referenceDate = new Date()) => {
   if (!hasAnyDocument && TOMADOR_NOT_IDENTIFIED.test(section.compact)) {
     return {
       verdict: 'erro',
-      summary: `Erro: nota emitida sem tomador identificado${competenciaHasError ? ' e com competência incorreta' : ''}`,
-      checks: [competenciaCheck],
+      summary: documentErrors.length > 0
+        ? `Erro: nota emitida sem tomador identificado e com erro em ${joinLabels(documentErrors)}`
+        : 'Erro: nota emitida sem tomador identificado',
+      checks: documentChecks,
       sectionFound: true,
     };
   }
 
   const ctx = { section, isOcr };
-  const checks = [...FIELD_CHECKS.map((check) => check(ctx)), competenciaCheck];
-  const errors = checks.filter((check) => check.status === 'erro').map((check) => check.label);
+  const checks = [...FIELD_CHECKS.map((check) => check(ctx)), ...documentChecks];
+  const errors = errorLabels(checks);
   const warnings = checks.filter((check) => check.status === 'alerta').map((check) => check.label);
 
   if (errors.length > 0) {

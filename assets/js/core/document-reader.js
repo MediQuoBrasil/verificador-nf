@@ -9,17 +9,20 @@ import { readVerifiedPdfBytes } from './file-guard.js';
 import { createLogger } from './logger.js';
 import { recognizeCanvas } from './ocr.js';
 import {
-  extractPageLines, openPdf, releaseCanvas, renderPageToCanvas,
+  extractPageRows, openPdf, releaseCanvas, renderPageToCanvas,
 } from './pdf-reader.js';
-import { splitOcrLines } from './text-layout.js';
+import { splitOcrRows } from './text-layout.js';
 
 const log = createLogger('document-reader');
 
 /** @typedef {'texto'|'ocr'|'misto'} ReadMethod */
+/** @typedef {import('./text-layout.js').TextRow} TextRow */
 
 /**
  * @typedef {Object} DocumentText
  * @property {string[]} lines       Linhas de todas as páginas lidas, em ordem.
+ * @property {TextRow[]} rows       As mesmas linhas, com a posição das colunas
+ *                                  (`rows[i].text === lines[i]`).
  * @property {ReadMethod} method    Como o texto foi obtido.
  * @property {number} pagesRead
  * @property {number} totalPages
@@ -53,7 +56,7 @@ const resolveMethod = (ocrPages, pagesRead) => {
  * @param {any} page                         PDFPageProxy.
  * @param {number} pageNumber
  * @param {(progress: ReadProgress) => void} onProgress
- * @returns {Promise<string[]>}
+ * @returns {Promise<TextRow[]>}
  */
 const readPageWithOcr = async (page, pageNumber, onProgress) => {
   onProgress({ label: `Preparando OCR (pág. ${pageNumber})` });
@@ -62,7 +65,7 @@ const readPageWithOcr = async (page, pageNumber, onProgress) => {
     const text = await recognizeCanvas(canvas, (ratio) => {
       onProgress({ label: `OCR pág. ${pageNumber} — ${Math.round(ratio * 100)}%` });
     });
-    return splitOcrLines(text);
+    return splitOcrRows(text);
   } finally {
     releaseCanvas(canvas);
   }
@@ -84,8 +87,8 @@ const readDocumentText = async (file, onProgress) => {
   try {
     const totalPages = Number(pdf.numPages) || 0;
     const pagesToRead = Math.min(totalPages, LIMITS.maxPages);
-    /** @type {string[]} */
-    const lines = [];
+    /** @type {TextRow[]} */
+    const rows = [];
     let ocrPages = 0;
 
     // Páginas em sequência: OCR é CPU/memória intensivo e o worker é único.
@@ -95,26 +98,27 @@ const readDocumentText = async (file, onProgress) => {
       const page = await pdf.getPage(pageNumber);
       try {
         // eslint-disable-next-line no-await-in-loop
-        let pageLines = await extractPageLines(page);
-        const isScanned = countTextChars(pageLines) < LIMITS.minTextChars;
+        let pageRows = await extractPageRows(page);
+        const isScanned = countTextChars(pageRows.map((row) => row.text)) < LIMITS.minTextChars;
         if (isScanned && ocrPages < LIMITS.maxOcrPages) {
           log.info('página sem camada de texto; usando OCR', { pageNumber });
           // eslint-disable-next-line no-await-in-loop
-          pageLines = await readPageWithOcr(page, pageNumber, onProgress);
+          pageRows = await readPageWithOcr(page, pageNumber, onProgress);
           ocrPages += 1;
         }
-        lines.push(...pageLines);
+        rows.push(...pageRows);
       } finally {
         page.cleanup();
       }
     }
 
+    const lines = rows.map((row) => row.text);
     if (countTextChars(lines) === 0) {
       throw new AppError(ERROR_CODES.EMPTY_CONTENT, 'nenhum texto extraído');
     }
 
     const result = {
-      lines, method: resolveMethod(ocrPages, pagesToRead), pagesRead: pagesToRead, totalPages,
+      lines, rows, method: resolveMethod(ocrPages, pagesToRead), pagesRead: pagesToRead, totalPages,
     };
     log.info('documento lido', {
       method: result.method,

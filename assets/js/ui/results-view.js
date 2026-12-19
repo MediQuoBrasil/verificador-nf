@@ -77,7 +77,7 @@ const renderDetails = (checks) => {
   });
   return createEl('div', {
     className: 'nf-details',
-    attrs: { role: 'table', 'aria-label': 'Verificação dos campos do tomador' },
+    attrs: { role: 'table', 'aria-label': 'Verificação dos campos da nota' },
     children: [header, ...checks.map(renderCheckRow)],
   });
 };

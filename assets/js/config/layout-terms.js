@@ -156,3 +156,92 @@ export const DATE_LABEL_TERMS = Object.freeze({
   notADate: /\b(?:LOCAL|MUNICIPIO|CIDADE)\s+(?:(?:DA|DE)\s+)?$/,
   nfseHint: /^\s*(?:(?:DA|DO|DE)\s+)?(?:NFS|NOTA)\b/,
 });
+
+/**
+ * @typedef {Object} ValueLabelSpec
+ * @property {ReadonlyArray<string>} labels  Rótulos em maiúsculas sem acento, por
+ *                                           prioridade. A pontuação entre as palavras é
+ *                                           flexível: "VALOR DA OPERACAO SERVICO" casa
+ *                                           "Valor da Operação / Serviço".
+ * @property {RegExp|null} exclude           Colunas que casarem aqui são ignoradas
+ *                                           (testado no texto da coluna em maiúsculas sem acento).
+ */
+
+/**
+ * Colunas que citam um tributo mas não são o valor retido dele
+ * (apuração própria, tipo, alíquota, base, descrição combinada "PIS/COFINS/CSLL").
+ * @type {RegExp}
+ */
+const NOT_A_RETAINED_TAX = /APURACAO|DEBITO|\bTIPO\b|ALIQ|\bBASE\b|\bPIS\b.*\bCOFINS\b|\bCOFINS\b.*\bCSLL\b/;
+
+/**
+ * Rótulos dos valores usados nas regras de impostos e ISS.
+ * Para um layout novo, acrescente o rótulo na lista do campo.
+ * @type {Readonly<Record<string, Readonly<ValueLabelSpec>>>}
+ */
+export const VALUE_LABELS = Object.freeze({
+  valorServico: Object.freeze({
+    labels: Object.freeze([
+      'VALOR DO SERVICO', 'VALOR DOS SERVICOS', 'VALOR DA OPERACAO SERVICO', 'VALOR DA OPERACAO',
+      'VALOR BRUTO', 'VALOR TOTAL DO SERVICO', 'VALOR TOTAL DOS SERVICOS', 'VALOR TOTAL DA NOTA',
+      'VALOR TOTAL DA NFS E', 'VALOR TOTAL DA NFSE', 'VALOR DA NOTA',
+    ]),
+    exclude: /LIQUIDO|APROXIMADO|\bIBS\b|\bCBS\b|DEDUC|DESCONTO/,
+  }),
+  pis: Object.freeze({ labels: Object.freeze(['PIS PASEP', 'PIS']), exclude: NOT_A_RETAINED_TAX }),
+  cofins: Object.freeze({ labels: Object.freeze(['COFINS']), exclude: NOT_A_RETAINED_TAX }),
+  csll: Object.freeze({ labels: Object.freeze(['CSLL']), exclude: NOT_A_RETAINED_TAX }),
+  irrf: Object.freeze({
+    labels: Object.freeze(['IRRF', 'IMPOSTO DE RENDA', 'IR RETIDO', 'IR']),
+    exclude: NOT_A_RETAINED_TAX,
+  }),
+  contribuicoesSociais: Object.freeze({
+    labels: Object.freeze(['CONTRIBUICOES SOCIAIS RETIDAS']),
+    exclude: /DESCRICAO/,
+  }),
+  totalRetencoes: Object.freeze({
+    labels: Object.freeze(['RETENCOES FEDERAIS', 'TRIBUTOS FEDERAIS RETIDOS']),
+    exclude: /\bISS|APROXIMAD/,
+  }),
+  issRetido: Object.freeze({
+    labels: Object.freeze([
+      'RETENCAO DO ISSQN', 'RETENCAO DO ISS', 'ISSQN A RETER', 'ISS A RETER',
+      'ISSQN RETIDO', 'ISS RETIDO',
+    ]),
+    exclude: /TOTAL|\bBASE\b/,
+  }),
+  simplesNacional: Object.freeze({
+    labels: Object.freeze(['SIMPLES NACIONAL']),
+    exclude: /REGIME DE APURACAO/,
+  }),
+});
+
+/**
+ * Frases livres (texto limpo do documento) usadas quando o campo rotulado
+ * não é encontrado.
+ * @type {Readonly<{issRetido: RegExp, simplesOptante: RegExp, simplesNaoOptante: RegExp}>}
+ */
+export const FREE_TEXT_TERMS = Object.freeze({
+  issRetido: /\bISS(?:QN)?\b.{0,60}?\bFOI RETIDO\b|\bISS(?:QN)? RETIDO (?:NA FONTE|PELO TOMADOR)\b/,
+  simplesOptante: /(?<!\bNAO )\bOPTANTE (?:DO|PELO) SIMPLES NACIONAL\b/,
+  simplesNaoOptante: /\bNAO OPTANTE (?:DO|PELO) SIMPLES NACIONAL\b/,
+});
+
+/**
+ * Cabeçalhos que abrem a seção do PRESTADOR (texto limpo), do mais específico
+ * para o mais genérico: vence o primeiro padrão que casar com alguma linha.
+ * (No DANFSe, "Emitente da NFS-e: Prestador" aparece antes de "PRESTADOR / FORNECEDOR".)
+ * @type {ReadonlyArray<RegExp>}
+ */
+export const PRESTADOR_START_PATTERNS = Object.freeze([
+  /\bPRESTADOR\s+FORNECEDOR\b/,
+  /\bPRESTADOR\s+(?:DE|DO|DOS)\s+SERVICOS?\b/,
+  /\b(?:DADOS|IDENTIFICACAO)\s+DO\s+PRESTADOR\b/,
+  /^\s*PRESTADOR\b/,
+]);
+
+/**
+ * Menções ao prestador que não são cabeçalho de seção.
+ * @type {RegExp}
+ */
+export const PRESTADOR_START_EXCLUSIONS = /\b(?:PELO|AO)\s+PRESTADOR\b|RESPONSAVEL/;

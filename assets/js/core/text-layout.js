@@ -46,26 +46,89 @@ const toPositioned = (item) => {
 };
 
 /**
- * Junta fragmentos de uma mesma linha, inserindo espaço ou separador de coluna.
- * @param {PositionedText[]} fragments  Já ordenados por x.
- * @returns {string}
+ * Trecho de um segmento que veio de um único item do pdf.js (ou de uma coluna
+ * do OCR), com sua posição horizontal.
+ * @typedef {Object} TextCell
+ * @property {number} start  Posição inicial do trecho em `TextSegment.text`.
+ * @property {number} end    Posição final (exclusiva).
+ * @property {number} x0     Coordenada x inicial (pontos do PDF; caracteres no OCR).
+ * @property {number} x1     Coordenada x final.
  */
-const joinFragments = (fragments) => fragments.reduce((line, fragment, index) => {
-  if (index === 0) return fragment.text;
-  const previous = fragments[index - 1];
-  const gap = fragment.x - (previous.x + previous.width);
-  const unit = Math.max(previous.fontSize, fragment.fontSize);
-  if (gap > unit * COLUMN_GAP_FACTOR) return `${line} | ${fragment.text}`;
-  const needsSpace = gap > unit * WORD_GAP_FACTOR && !/\s$/.test(line) && !/^\s/.test(fragment.text);
-  return `${line}${needsSpace ? ' ' : ''}${fragment.text}`;
-}, '');
+
+/**
+ * Coluna de uma linha (texto entre separadores " | ").
+ * @typedef {Object} TextSegment
+ * @property {string} text
+ * @property {number} x0
+ * @property {number} x1
+ * @property {TextCell[]} cells
+ */
+
+/**
+ * Linha reconstruída: o texto (com " | " entre colunas) e as colunas com
+ * posição, usadas para casar rótulo × valor em layouts em grade.
+ * @typedef {Object} TextRow
+ * @property {string} text
+ * @property {TextSegment[]} segments
+ * @property {boolean} fromOcr  Posições aproximadas (caracteres), não coordenadas reais.
+ */
+
+/**
+ * Cria uma coluna nova a partir do seu primeiro trecho.
+ * @param {string} text
+ * @param {number} x0
+ * @param {number} x1
+ * @returns {TextSegment}
+ */
+const createSegment = (text, x0, x1) => ({
+  text,
+  x0,
+  x1,
+  cells: [{
+    start: 0, end: text.length, x0, x1,
+  }],
+});
+
+/**
+ * Junta fragmentos de uma mesma linha, inserindo espaço ou separador de coluna,
+ * e registra a posição de cada coluna.
+ * @param {PositionedText[]} fragments  Já ordenados por x.
+ * @returns {TextRow}
+ */
+const buildRow = (fragments) => {
+  let line = '';
+  /** @type {TextSegment[]} */
+  const segments = [];
+  fragments.forEach((fragment, index) => {
+    const x1 = fragment.x + fragment.width;
+    const previous = fragments[index - 1];
+    const gap = previous ? fragment.x - (previous.x + previous.width) : 0;
+    const unit = previous ? Math.max(previous.fontSize, fragment.fontSize) : fragment.fontSize;
+    if (!previous || gap > unit * COLUMN_GAP_FACTOR) {
+      line = previous ? `${line} | ${fragment.text}` : fragment.text;
+      segments.push(createSegment(fragment.text, fragment.x, x1));
+      return;
+    }
+    const needsSpace = gap > unit * WORD_GAP_FACTOR && !/\s$/.test(line) && !/^\s/.test(fragment.text);
+    const separator = needsSpace ? ' ' : '';
+    line = `${line}${separator}${fragment.text}`;
+    const segment = segments[segments.length - 1];
+    const start = segment.text.length + separator.length;
+    segment.text = `${segment.text}${separator}${fragment.text}`;
+    segment.cells.push({
+      start, end: segment.text.length, x0: fragment.x, x1,
+    });
+    segment.x1 = Math.max(segment.x1, x1);
+  });
+  return { text: line.trim(), segments, fromOcr: false };
+};
 
 /**
  * Agrupa itens de texto do pdf.js em linhas legíveis (de cima para baixo).
  * @param {ReadonlyArray<PdfTextItem>} items
- * @returns {string[]}
+ * @returns {TextRow[]}
  */
-export const groupItemsIntoLines = (items) => {
+export const groupItemsIntoRows = (items) => {
   const positioned = items
     .map(toPositioned)
     .filter(/** @returns {p is PositionedText} */ (p) => p !== null)
@@ -84,18 +147,58 @@ export const groupItemsIntoLines = (items) => {
   });
 
   return rows
-    .map((row) => joinFragments([...row].sort((left, right) => left.x - right.x)).trim())
-    .filter((line) => line.length > 0);
+    .map((row) => buildRow([...row].sort((left, right) => left.x - right.x)))
+    .filter((row) => row.text.length > 0);
 };
 
 /**
  * Quebra o texto do OCR em linhas não vazias. Sequências de 3+ espaços
  * (colunas preservadas pelo Tesseract) viram o separador " | ", igualando o
- * formato do texto digital.
+ * formato do texto digital. A posição das colunas é a posição do caractere
+ * na linha (aproximação: o OCR em texto puro não informa coordenadas).
  * @param {string} text
- * @returns {string[]}
+ * @returns {TextRow[]}
  */
-export const splitOcrLines = (text) => String(text ?? '')
+export const splitOcrRows = (text) => String(text ?? '')
   .split(/\r?\n/)
-  .map((line) => line.trim().replace(/[ \t]{3,}/g, ' | '))
-  .filter((line) => line.length > 0);
+  .map((rawLine) => rawLine.trim())
+  .filter((line) => line.length > 0)
+  .map((line) => {
+    /** @type {TextSegment[]} */
+    const segments = [];
+    let offset = 0;
+    line.split(/([ \t]{3,})/).forEach((part, index) => {
+      if (index % 2 === 0) segments.push(createSegment(part, offset, offset + part.length));
+      offset += part.length;
+    });
+    return { text: line.replace(/[ \t]{3,}/g, ' | '), segments, fromOcr: true };
+  });
+
+/**
+ * Coordenada x de uma posição do texto de uma coluna (interpolação linear
+ * dentro do trecho que contém o caractere `charIndex`).
+ * @param {TextSegment} segment
+ * @param {number} charIndex  Caractere de referência.
+ * @param {number} offset     Posição a converter (`charIndex` ou `charIndex + 1`).
+ * @returns {number}
+ */
+const xAt = (segment, charIndex, offset) => {
+  const cell = segment.cells.find((candidate) => charIndex < candidate.end)
+    ?? segment.cells[segment.cells.length - 1];
+  const length = Math.max(1, cell.end - cell.start);
+  const ratio = Math.min(1, Math.max(0, (offset - cell.start) / length));
+  return cell.x0 + ratio * (cell.x1 - cell.x0);
+};
+
+/**
+ * Faixa horizontal ocupada por um trecho [start, end) do texto de uma coluna.
+ * Ex.: em "TRIBUTAÇÃO FEDERAL (EXCETO CBS) IRRF", a faixa de "IRRF".
+ * @param {TextSegment} segment
+ * @param {number} start
+ * @param {number} end    Exclusivo (> start).
+ * @returns {{x0: number, x1: number}}
+ */
+export const xSpanOf = (segment, start, end) => ({
+  x0: xAt(segment, start, start),
+  x1: xAt(segment, Math.max(start, end - 1), end),
+});
